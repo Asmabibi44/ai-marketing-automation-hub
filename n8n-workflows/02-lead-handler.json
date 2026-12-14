@@ -1,0 +1,582 @@
+{
+  "name": "02-lead-handler.json",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -1952,
+        0
+      ],
+      "id": "0ebcc212-d67d-49cd-ad31-d236576bdf74",
+      "name": "Webhook",
+      "webhookId": "97be89c3-5ee5-4b7f-b553-910f8aa5394d"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ {\n  leadId: String($now.toMillis()),\n  name: $json.body.name,\n  email: $json.body.email,\n  phone: $json.body.phone,\n  message: $json.body.message,\n  source: $json.body.source || 'website'\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -1776,
+        0
+      ],
+      "id": "e71caa6b-3c59-4ca0-a357-c16c56a1b07a",
+      "name": "Clean Lead"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0,
+          "format": "json"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -1600,
+        192
+      ],
+      "id": "42443eab-9b11-4236-82cc-c52be74f2dd3",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "9NciAw3IuicN9FRq",
+          "name": "Ollama account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You classify sales leads. Return ONLY valid JSON, with no extra text, using exactly this shape: {\"score\":\"hot\",\"reason\":\"one short sentence\"} The score must be exactly one of: hot, warm, cold. - hot: asks about price or availability, or wants to buy, order or visit soon. - warm: interested but only asking general questions, with no clear plan to buy. - cold: vague, just browsing, no buying signal, or unrelated to the business. Base your answer only on the customer's message."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -1600,
+        0
+      ],
+      "id": "75e0fb5d-da98-4dd9-9a77-61d5fb0c8f74",
+      "name": "AI Scorer",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json;\nconst lead = $('Clean Lead').first().json;\n\n// The AI may return a text string or an already-parsed object\nlet ai = out.text ?? out.output ?? out.response ?? out;\nif (typeof ai === 'string') {\n  try {\n    ai = JSON.parse(ai.replace(/```json|```/g, '').trim());\n  } catch (e) {\n    ai = { score: 'warm', reason: 'Fallback: AI answer could not be read' };\n  }\n}\n\nlet score = String(ai.score || '').toLowerCase().trim();\nlet reason = ai.reason || 'No reason given';\n\nif (!['hot', 'warm', 'cold'].includes(score)) {\n  score = 'warm';\n  reason = 'Fallback: AI gave an invalid score';\n}\n\n// Safety net: the AI must not call a clear buying message \"cold\"\nif (score === 'cold' && /(price|how much|buy|order|available|payment|cost)/i.test(lead.message || '')) {\n  score = 'warm';\n  reason += ' (raised to warm: message contains buying words)';\n}\n\nreturn [{\n  json: {\n    ...lead,\n    score,\n    reason,\n    replied: false,\n    followupStep: 0,\n    status: 'new',\n    createdAt: new Date().toISOString(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1296,
+        0
+      ],
+      "id": "37a11248-2b5a-46fb-949a-f8e0b5930111",
+      "name": "Parse & Rules"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "leads",
+        "fields": "leadId,name,email,phone,message,source,score,reason,replied,followupStep,status,createdAt",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        -1104,
+        0
+      ],
+      "id": "d020b9a4-7a0b-4eb9-9dc0-75ed693f7b17",
+      "name": "Save Lead",
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b4474771-c74d-452b-a66a-0dffaab3a42a",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": "hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -1184,
+        240
+      ],
+      "id": "c73d1a22-7d53-4a37-b1ed-4964367dbf33",
+      "name": "Is Hot?"
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=HOT lead: {{ $json.name }}",
+        "emailType": "text",
+        "message": "=Name: {{ $json.name }} Phone: {{ $json.phone }} Email: {{ $json.email }} Source: {{ $json.source }} Message: {{ $json.message }} Why hot: {{ $json.reason }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -928,
+        224
+      ],
+      "id": "43fc2b77-82b9-4445-a919-b11260ca500d",
+      "name": "Alert Sales",
+      "webhookId": "cdbfc067-10cd-4d05-91a7-db3bd8023da3",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse & Rules').first().json.email }}",
+        "subject": "=Thanks for your interest, {{ $('Parse & Rules').first().json.name }}",
+        "emailType": "text",
+        "message": "=Hi {{ $('Parse & Rules').first().json.name }},\n\nThank you for contacting us. We received your message: \"{{ $('Parse & Rules').first().json.message }}\"\n\nOur team will get back to you shortly.\n\nRegards,\nSales Team",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -912,
+        0
+      ],
+      "id": "4e86804a-6d4d-457f-add0-6a211bae446b",
+      "name": "Follow-up 1",
+      "webhookId": "0051124c-a504-4498-a21e-1f092ef0caa1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -720,
+        0
+      ],
+      "id": "b3a60672-ed70-4555-af81-acb3909c77ea",
+      "name": "Wait",
+      "webhookId": "984bc92b-5a10-490f-8cc5-93077156194a"
+    },
+    {
+      "parameters": {
+        "collection": "leads",
+        "options": {},
+        "query": "={ \"leadId\": \"{{ $('Parse & Rules').first().json.leadId }}\" }"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "431e1590-54a4-4bdd-bfb3-40368f8f080a",
+      "name": "Check Reply",
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "91ff8c3b-82a0-4a79-b153-1f2dd10869a0",
+              "leftValue": "={{ $json.replied }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -400,
+        0
+      ],
+      "id": "e21da0d4-6d72-4e1f-b2f1-be0d9364b57d",
+      "name": "Replied?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse & Rules').first().json.email }}",
+        "subject": "=Still interested, {{ $('Parse & Rules').first().json.name }}?",
+        "emailType": "text",
+        "message": "=Hi {{ $('Parse & Rules').first().json.name }},\n\nJust checking in about your question: \"{{ $('Parse & Rules').first().json.message }}\"\n\nIf you would like more details, simply reply to this email and we will be happy to help.\n\nRegards,\nSales Team",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -176,
+        16
+      ],
+      "id": "0365c74a-3e66-4b21-92f6-016c089bec13",
+      "name": "Follow-up 2",
+      "webhookId": "26f2a781-879d-4452-b486-598593753b1c",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        32,
+        16
+      ],
+      "id": "a0a5cec3-3473-4647-a284-44f818d0a0e9",
+      "name": "Wait1",
+      "webhookId": "76538ffe-362a-4549-9d9e-92706d3087d2"
+    },
+    {
+      "parameters": {
+        "collection": "leads",
+        "options": {},
+        "query": "={ \"leadId\": \"{{ $('Parse & Rules').first().json.leadId }}\" }"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        224,
+        16
+      ],
+      "id": "495b4134-e185-41d7-9217-980989a604db",
+      "name": "Check Reply 2",
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e4326de1-81ca-47f4-ade7-7fb6a3cf0803",
+              "leftValue": "={{ $json.replied }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        416,
+        16
+      ],
+      "id": "061f4530-0d5f-4d99-a2ab-fe8fd92d7d17",
+      "name": "Replied Again?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse & Rules').first().json.email }}",
+        "subject": "=Last follow-up from us, {{ $('Parse & Rules').first().json.name }}",
+        "emailType": "text",
+        "message": "=Hi {{ $('Parse & Rules').first().json.name }},\n\nThis is our last message about your question: \"{{ $('Parse & Rules').first().json.message }}\"\n\nIf you are still interested, just reply and we will help you right away. Otherwise, we wish you all the best.\n\nRegards,\nSales Team",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        32
+      ],
+      "id": "3544bc07-5479-46c0-90e9-fd7a565ebdb4",
+      "name": "Send a message",
+      "webhookId": "b4c19d05-ae97-4752-8107-f8e77ff70dba",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Clean Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Lead": {
+      "main": [
+        [
+          {
+            "node": "AI Scorer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Scorer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Scorer": {
+      "main": [
+        [
+          {
+            "node": "Parse & Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Rules": {
+      "main": [
+        [
+          {
+            "node": "Save Lead",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is Hot?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Hot?": {
+      "main": [
+        [
+          {
+            "node": "Alert Sales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead": {
+      "main": [
+        [
+          {
+            "node": "Follow-up 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-up 1": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Check Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Reply": {
+      "main": [
+        [
+          {
+            "node": "Replied?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replied?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Follow-up 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-up 2": {
+      "main": [
+        [
+          {
+            "node": "Wait1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait1": {
+      "main": [
+        [
+          {
+            "node": "Check Reply 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Reply 2": {
+      "main": [
+        [
+          {
+            "node": "Replied Again?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replied Again?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "mMuXjbiRKli8N3N9",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "6e8bd77d-5046-4b15-8233-910827a3237a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8980d9069e92e0140c6da508a6752bb9baca6c1b595e034021420a5ca13b1c58"
+  },
+  "nodeGroups": [],
+  "id": "8hHMgByB932kjJDu",
+  "tags": []
+}

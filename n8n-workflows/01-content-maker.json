@@ -1,0 +1,337 @@
+{
+  "name": "01-content-maker.json",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-brief",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -1344,
+        48
+      ],
+      "id": "7b61549e-872a-46f9-9885-4686bb3ed935",
+      "name": "Webhook",
+      "webhookId": "eff1a9df-bcfc-4256-ad98-56ed40acba9b"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2cbb5acd-7c61-48f8-98f2-31ac5d1ae2d7",
+              "name": "=campaignId",
+              "value": "={{ String($now.toMillis()) }}",
+              "type": "string"
+            },
+            {
+              "id": "cd673846-1bb6-472b-9463-317c518acecf",
+              "name": "product",
+              "value": "={{ $json.body.product }}",
+              "type": "string"
+            },
+            {
+              "id": "d04fef18-a3c1-430f-989f-6ab3d211594d",
+              "name": "=offer",
+              "value": "={{ $json.body.offer }}",
+              "type": "string"
+            },
+            {
+              "id": "f317ecdb-360f-412b-ab0d-6dd420d60231",
+              "name": "=audience",
+              "value": "={{ $json.body.audience }}",
+              "type": "string"
+            },
+            {
+              "id": "1ed72da2-16d9-411f-99fe-5f42a773641c",
+              "name": "tone",
+              "value": "={{ $json.body.tone }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -1152,
+        48
+      ],
+      "id": "b68cba1f-f6d1-4d93-bb97-f677493894d8",
+      "name": "Normalize Brief"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.7,
+          "format": "json"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -1008,
+        208
+      ],
+      "id": "073ad0ef-2993-4b6a-983f-c0cea6f7a3be",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "9NciAw3IuicN9FRq",
+          "name": "Ollama account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Product: {{ $json.product }}\nOffer: {{ $json.offer }}\nAudience: {{ $json.audience }}\nTone: {{ $json.tone }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a marketing copywriter. Return ONLY valid JSON, with no extra text, using exactly these keys: {\"facebook_post\":\"\",\"instagram_caption\":\"\",\"hashtags\":[],\"ad_headlines\":[\"\",\"\",\"\"],\"ad_descriptions\":[\"\",\"\",\"\"]} Rules: - Each ad headline must be 30 characters or fewer. - Each ad description must be 90 characters or fewer. - Use ONLY the product, offer and audience given. Do not invent prices, discounts, dates or facts. - Never use the words \"guaranteed\", \"100%\", \"risk-free\" or \"best in the world\". - Write in the tone requested."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -1008,
+        48
+      ],
+      "id": "04132f60-d333-49c7-ba50-93161e248a68",
+      "name": "AI Writer"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ce52abd1-3b94-4ca6-9e17-3b534dac07fb",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -576,
+        48
+      ],
+      "id": "94aaa1ff-ce6b-4451-ab06-2f43e48bd374",
+      "name": "Passed?"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "campaigns",
+        "fields": "campaignId,product,offer,audience,tone,content,flagged,status,createdAt",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        -384,
+        32
+      ],
+      "id": "5de4ba6a-5d2d-4ded-af91-5316e2faf57e",
+      "name": "Save Draft",
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json;\nconst brief = $('Normalize Brief').first().json;\n\n// The AI Writer may return a text string or an already-parsed object\nlet content = out.text ?? out.output ?? out.response ?? out;\n\nif (typeof content === 'string') {\n  try {\n    content = JSON.parse(content.replace(/```json|```/g, '').trim());\n  } catch (e) {\n    return [{ json: { ...brief, passed: false, error: 'AI returned invalid JSON' } }];\n  }\n}\n\nconst required = ['facebook_post', 'instagram_caption', 'hashtags', 'ad_headlines', 'ad_descriptions'];\nconst missing = required.filter((k) => !(k in content));\nif (missing.length) {\n  return [{ json: { ...brief, passed: false, error: 'Missing keys: ' + missing.join(', ') } }];\n}\n\nconst banned = ['guaranteed', '100%', 'risk-free', 'cure', 'best in the world'];\nconst text = JSON.stringify(content).toLowerCase();\nconst flagged = banned.filter((w) => text.includes(w));\n\nreturn [{\n  json: {\n    ...brief,\n    content,\n    flagged,\n    passed: flagged.length === 0,\n    status: 'pending_approval',\n    createdAt: new Date().toISOString(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -736,
+        48
+      ],
+      "id": "371cbb2a-bfae-4ee6-a59c-bfb7ed30d661",
+      "name": "Parse & Guardrail"
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $('Parse & Guardrail').first().json.product }}",
+        "emailType": "text",
+        "message": "A new content draft is waiting for your approval. Open the dashboard to review it",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        32
+      ],
+      "id": "ce9048c8-730a-4b24-a304-c5d7f0262149",
+      "name": "Notify Approver",
+      "webhookId": "3ea3ae71-a064-40de-b03c-22d37645b3b1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=Draft rejected by guardrail: {{ $json.product }}",
+        "emailType": "text",
+        "message": "={{ $json.error || ('Flagged words: ' + ($json.flagged || []).join(', ')) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -448,
+        224
+      ],
+      "id": "b8279f31-4a2f-4ad1-baeb-043fe620fa6c",
+      "name": "Alert Rejected",
+      "webhookId": "f1ae9a26-a6d7-4482-9db8-ca99a0215373",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Brief": {
+      "main": [
+        [
+          {
+            "node": "AI Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Writer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Writer": {
+      "main": [
+        [
+          {
+            "node": "Parse & Guardrail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Passed?": {
+      "main": [
+        [
+          {
+            "node": "Save Draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Draft": {
+      "main": [
+        [
+          {
+            "node": "Notify Approver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Guardrail": {
+      "main": [
+        [
+          {
+            "node": "Passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "mMuXjbiRKli8N3N9",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "76cad967-ead0-4a90-b7dd-ce0194268c50",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8980d9069e92e0140c6da508a6752bb9baca6c1b595e034021420a5ca13b1c58"
+  },
+  "nodeGroups": [],
+  "id": "fT1vRdznUlwLsypp",
+  "tags": []
+}

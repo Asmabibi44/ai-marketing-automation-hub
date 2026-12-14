@@ -1,0 +1,288 @@
+{
+  "name": "03-weekly-report.json",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -2000,
+        -16
+      ],
+      "id": "494e14bc-3283-432a-abca-83fabafbba28",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const to = new Date();\nconst from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);\n\nreturn [{\n  json: {\n    from: from.toISOString(),\n    to: to.toISOString(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1856,
+        -16
+      ],
+      "id": "a2ff8007-901a-4f23-a2e4-942b7a683432",
+      "name": "Date Range"
+    },
+    {
+      "parameters": {
+        "collection": "leads",
+        "options": {},
+        "query": "={ \"createdAt\": { \"$gte\": \"{{ $json.from }}\" } }"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        -1728,
+        -16
+      ],
+      "id": "ace7a266-2a73-4fe2-b413-cf2047e30db2",
+      "name": "Get Leads",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const range = $('Date Range').first().json;\n\n// Keep only real leads. In an empty week, \"Always Output Data\" returns a blank item\nconst leads = $input.all().map((i) => i.json).filter((l) => l.leadId);\n\nconst count = (score) => leads.filter((l) => l.score === score).length;\n\nconst bySource = {};\nleads.forEach((l) => {\n  const src = l.source || 'unknown';\n  bySource[src] = (bySource[src] || 0) + 1;\n});\n\nreturn [{\n  json: {\n    weekStart: range.from,\n    weekEnd: range.to,\n    total: leads.length,\n    hot: count('hot'),\n    warm: count('warm'),\n    cold: count('cold'),\n    replied: leads.filter((l) => l.replied === true).length,\n    bySource,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1584,
+        -16
+      ],
+      "id": "5abb194a-e5b8-45bb-9c55-8c2378ed4fa8",
+      "name": "Calculate Stats"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -1424,
+        144
+      ],
+      "id": "21bd8499-5187-473c-b354-b3b987b1d6b8",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "9NciAw3IuicN9FRq",
+          "name": "Ollama account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Weekly stats: {{ JSON.stringify($json) }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a marketing analyst writing a short weekly report for a small business owner. Write in plain, simple English. Part 1: a summary of 3 to 4 sentences describing how the week went. Part 2: exactly 3 numbered suggestions for next week. Rules: - Use ONLY the numbers in the stats you are given. Never invent or estimate any figure. - If total is 0, say there were no new leads this week and suggest ways to get some. - Do not use markdown symbols such as ** or #."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -1440,
+        -16
+      ],
+      "id": "ff7228d4-c3e0-43e8-91aa-9cc350cb8652",
+      "name": "AI Summary"
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $('Calculate Stats').first().json;\nconst out = $input.first().json;\n\nlet summary = out.text ?? out.output ?? out.response ?? '';\nsummary = String(summary).replace(/\\\\n/g, '\\n').trim();\n\nreturn [{\n  json: {\n    weekStart: s.weekStart,\n    stats: {\n      total: s.total,\n      hot: s.hot,\n      warm: s.warm,\n      cold: s.cold,\n      replied: s.replied,\n      bySource: s.bySource,\n    },\n    summary,\n    createdAt: new Date().toISOString(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        -16
+      ],
+      "id": "da73d8a5-62b0-4f3d-82c5-e4c6530cdd53",
+      "name": "Build Report"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "reports",
+        "fields": "weekStart,stats,summary,createdAt",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.5,
+      "position": [
+        -960,
+        -16
+      ],
+      "id": "59f766a0-9930-4812-8956-2345ecf6e1d4",
+      "name": "Insert documents",
+      "credentials": {
+        "mongoDb": {
+          "id": "Bmer9xUJZC0UppGA",
+          "name": "MongoDB account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "Weekly Marketing Report",
+        "message": "=<h2>Weekly Marketing Report</h2>\n<p><b>New leads:</b> {{ $('Build Report').first().json.stats.total }}<br>\n<b>Hot:</b> {{ $('Build Report').first().json.stats.hot }} |\n<b>Warm:</b> {{ $('Build Report').first().json.stats.warm }} |\n<b>Cold:</b> {{ $('Build Report').first().json.stats.cold }}<br>\n<b>Replied:</b> {{ $('Build Report').first().json.stats.replied }}</p>\n<p>{{ $('Build Report').first().json.summary.replace(/\\n/g, '<br>') }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -736,
+        -16
+      ],
+      "id": "64dfb99a-4a57-43a3-8f49-a6c65ccc978e",
+      "name": "Send a message",
+      "webhookId": "035a1b92-2a3d-4443-a21d-95faea2d9077",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S1P3sZzwqOyPRxyX",
+          "name": "Gmail account 3"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Date Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Date Range": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Calculate Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Stats": {
+      "main": [
+        [
+          {
+            "node": "AI Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Summary": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Insert documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert documents": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "errorWorkflow": "mMuXjbiRKli8N3N9"
+  },
+  "versionId": "0f34e853-e1e2-4c17-865d-842f8c0d6ea2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8980d9069e92e0140c6da508a6752bb9baca6c1b595e034021420a5ca13b1c58"
+  },
+  "nodeGroups": [],
+  "id": "qofS5h42vh3J3nW7",
+  "tags": []
+}
