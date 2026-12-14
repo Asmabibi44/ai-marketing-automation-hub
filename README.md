@@ -66,3 +66,26 @@ ai-marketing-automation-hub/
 - `createdAt` is an ISO string (`new Date().toISOString()`).
 - In the Follow-up chain, the "Check Reply" Mongo Find reads the `replied` field that the dashboard sets.
 - The report insert should save `weekStart`, `stats` and `summary` (`{{ $json.text }}`).
+
+## Screenshots
+
+### Dashboard overview
+![Overview](screenshots/overview.jpeg)
+
+### AI-written drafts waiting for approval
+![Drafts](screenshots/drafts.jpeg)
+
+### Leads scored hot, warm and cold by AI
+![Leads](screenshots/leads.jpeg)
+
+### Weekly report
+![Weekly report](screenshots/weekly-report.jpeg)
+
+### n8n workflow 1: Content Maker
+![Content Maker workflow](screenshots/workflow-content-maker.jpeg)
+
+### n8n workflow 2: Lead Handler
+![Lead Handler workflow](screenshots/workflow-lead-handler.jpeg)
+
+### n8n workflow 3: Weekly Report
+![Weekly Report workflow](screenshots/workflow-weekly-report.jpeg)
