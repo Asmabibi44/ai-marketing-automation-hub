@@ -1,5 +1,5 @@
 {
-  "name": "02-lead-handler.json",
+  "name": "02-lead-handler",
   "nodes": [
     {
       "parameters": {
@@ -148,7 +148,7 @@
     },
     {
       "parameters": {
-        "sendTo": "you@example.com",
+        "sendTo": "mohhasmabibi@gmail.com",
         "subject": "=HOT lead: {{ $json.name }}",
         "emailType": "text",
         "message": "=Name: {{ $json.name }} Phone: {{ $json.phone }} Email: {{ $json.email }} Source: {{ $json.source }} Message: {{ $json.message }} Why hot: {{ $json.reason }}",
@@ -198,8 +198,8 @@
     },
     {
       "parameters": {
-        "amount": 1,
-        "unit": "minutes"
+        "amount": 2,
+        "unit": "days"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -293,8 +293,8 @@
     },
     {
       "parameters": {
-        "amount": 1,
-        "unit": "minutes"
+        "amount": 3,
+        "unit": "days"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -387,7 +387,22 @@
       }
     }
   ],
-  "pinData": {},
+  "pinData": {
+    "Wait1": [
+      {
+        "json": {
+          "id": "1a25674a9fb58d47",
+          "threadId": "1a25674a9fb58d47",
+          "labelIds": [
+            "SENT"
+          ]
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
   "connections": {
     "Webhook": {
       "main": [
@@ -571,7 +586,7 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false
   },
-  "versionId": "6e8bd77d-5046-4b15-8233-910827a3237a",
+  "versionId": "c41b69b8-5d44-40cd-be0a-c5320d8c5201",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "8980d9069e92e0140c6da508a6752bb9baca6c1b595e034021420a5ca13b1c58"
